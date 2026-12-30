@@ -30,11 +30,6 @@ export function getMissingEnvVars(): string[] {
     }
   }
 
-  const hasGemini = process.env.GEMINI_API_KEY
-  if (process.env.NODE_ENV === 'production' && !hasGemini) {
-    missing.push('GEMINI_API_KEY (required in production for the AI assistant)')
-  }
-
   if (process.env.NEXTAUTH_SECRET && process.env.NEXTAUTH_SECRET.length < 32) {
     missing.push('NEXTAUTH_SECRET (must be at least 32 characters)')
   }
@@ -42,8 +37,26 @@ export function getMissingEnvVars(): string[] {
   return missing
 }
 
+/**
+ * Non-fatal issues. The app runs without these, but a feature stays offline:
+ * the AI assistant returns a clear 503 until GEMINI_API_KEY is set.
+ */
+export function getEnvWarnings(): string[] {
+  const warnings: string[] = []
+
+  if (!process.env.GEMINI_API_KEY && !process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+    warnings.push('GEMINI_API_KEY — AI assistant disabled until set (get one at https://aistudio.google.com/apikey)')
+  }
+
+  return warnings
+}
+
 export function validateEnv(): boolean {
   const missing = getMissingEnvVars()
+
+  for (const key of getEnvWarnings()) {
+    console.warn(`[env] Warning: ${key}`)
+  }
 
   if (missing.length === 0) return true
 

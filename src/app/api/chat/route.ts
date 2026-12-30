@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { streamText, isStepCount, convertToModelMessages, tool, type UIMessage } from 'ai'
-import { google } from '@ai-sdk/google'
+import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { retrieveContext } from '@/lib/knowledge'
@@ -11,6 +11,12 @@ import { sendOtp, verifyOtp } from '@/lib/otp'
 export const runtime = 'nodejs'
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+
+// The @ai-sdk/google provider only reads GOOGLE_GENERATIVE_AI_API_KEY by
+// default, but this project documents GEMINI_API_KEY — accept either so the
+// assistant works no matter which name is configured.
+const GEMINI_API_KEY =
+  process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || ''
 
 const SESSION_COOKIE = 'gosafe-chat-session'
 const MAX_OTP_REQUESTS_PER_MIN = 3
@@ -116,6 +122,16 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!GEMINI_API_KEY) {
+    return Response.json(
+      {
+        error:
+          'The AI assistant is not configured yet. Set GEMINI_API_KEY in the environment (get a free key at https://aistudio.google.com/apikey) and restart the server.',
+      },
+      { status: 503 }
+    )
+  }
+
   const body = (await req.json()) as { messages?: UIMessage[] }
   const messages = body.messages || []
 
@@ -236,6 +252,8 @@ export async function POST(req: NextRequest) {
       },
     }),
   }
+
+  const google = createGoogleGenerativeAI({ apiKey: GEMINI_API_KEY })
 
   const result = streamText({
     model: google(GEMINI_MODEL),

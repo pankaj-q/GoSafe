@@ -15,6 +15,22 @@ const SUGGESTIONS = [
   { icon: ShieldCheck, label: 'Insurance', prompt: 'What does bus travel insurance cover?' },
 ]
 
+// Server errors reach the client as the raw JSON response body inside
+// error.message — unwrap `{ "error": "..." }` so users see a real sentence.
+function friendlyErrorMessage(error: Error | undefined): string {
+  const fallback = 'Something went wrong. Please try again.'
+  if (!error?.message || error.message === 'Error') return fallback
+  try {
+    const parsed = JSON.parse(error.message) as { error?: unknown }
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error
+    }
+  } catch {
+    /* not JSON — show the message as-is */
+  }
+  return error.message
+}
+
 function renderText(text: string) {
   const blocks = text.split(/\n{2,}/).map(b => b.trim()).filter(Boolean)
   if (blocks.length === 0) return null
@@ -218,8 +234,8 @@ export function ChatPanel({ onClose }: { onClose?: () => void }) {
 
             {error && (
               <div className="flex justify-center">
-                <p className="text-xs text-red-500 bg-red-50 dark:bg-red-500/10 rounded-lg px-3 py-2">
-                  Something went wrong. Please try again.
+                <p className="text-xs text-red-500 bg-red-50 dark:bg-red-500/10 rounded-lg px-3 py-2 text-center max-w-full">
+                  {friendlyErrorMessage(error)}
                 </p>
               </div>
             )}
