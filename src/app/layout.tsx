@@ -89,7 +89,10 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en-IN">
+    // suppressHydrationWarning: the inline theme script above adds the
+    // "dark" class to <html> before React hydrates, which would otherwise
+    // report an unavoidable attribute mismatch.
+    <html lang="en-IN" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />

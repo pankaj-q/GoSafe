@@ -10,7 +10,10 @@ import { sendOtp, verifyOtp } from '@/lib/otp'
 
 export const runtime = 'nodejs'
 
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+// The default must be a model available to new API keys — gemini-2.5-flash
+// now returns 404 for new accounts ("no longer available to new users").
+// Override with GEMINI_MODEL if needed.
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
 
 // The @ai-sdk/google provider only reads GOOGLE_GENERATIVE_AI_API_KEY by
 // default, but this project documents GEMINI_API_KEY — accept either so the

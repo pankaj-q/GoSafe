@@ -142,7 +142,7 @@ Copy `.env.example` to `.env` and fill in the values you need.
 | `GOOGLE_CLIENT_ID` | Optional Google OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | Optional Google OAuth client secret |
 | `CORS_ORIGINS` | Comma-separated allowed origins for the API |
-| `GEMINI_MODEL` | Gemini model override (default: `gemini-2.5-flash`) |
+| `GEMINI_MODEL` | Gemini model override (default: `gemini-3.5-flash-lite` — `gemini-2.5-flash` is no longer available to new API keys) |
 | `REDIS_URL` | Optional Redis URL for shared caching |
 | `SENTRY_DSN` | Optional Sentry DSN |
 | `NEXT_PUBLIC_POSTHOG_KEY` | Optional PostHog project key |
