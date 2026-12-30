@@ -37,8 +37,9 @@ git push origin main
   - `DATABASE_URL` (or `TURSO_DATABASE_URL`) = your Turso URL
   - `TURSO_AUTH_TOKEN`
   - `NEXTAUTH_SECRET` (>=32 chars), `NEXTAUTH_URL` = `https://your-domain.com`
-  - `GEMINI_API_KEY` (required in production)
-  - Payment keys (`RAZORPAY_*`, `STRIPE_*`), `RESEND_*`, `TWILIO_*`
+  - `GEMINI_API_KEY` (enables the AI assistant; the site runs without it)
+  - Payment keys (`RAZORPAY_*` primary, `STRIPE_*` optional), `RESEND_*`, `TWILIO_*`
+  - Until real payment keys are set: `PAYMENTS_DEMO_MODE=true` (mock payments — never keep this on a live storefront)
   - Optional: `REDIS_URL`, `SENTRY_DSN`, PostHog keys
 - Deploy.
 

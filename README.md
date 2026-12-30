@@ -13,7 +13,7 @@ Search routes, pick seats from a live seat map, pay online, and receive a PDF e-
 - **Route search** — search by source, destination, and date with filters for bus type, price, time, and amenities.
 - **Interactive seat map** — lower/upper decks, seater/sleeper layouts, live availability, and 10-minute seat holds.
 - **Booking flow** — passenger details, GST calculation, optional travel insurance (₹19/seat), and offer codes.
-- **Payments** — Stripe Checkout and Razorpay orders, with signature-verified webhooks and idempotent payment records.
+- **Payments** — Razorpay checkout (primary gateway) with signature-verified webhooks, idempotent payment records, plus an optional Stripe path and a keyless demo mode.
 - **E-tickets** — server-generated PDF tickets with boarding/dropping points, downloadable from the confirmation page.
 - **Notifications** — ticket delivery via Resend (email) and Twilio (WhatsApp/SMS).
 - **Accounts** — credentials-based auth with NextAuth v5, signup, login, and "My Bookings".
@@ -113,15 +113,15 @@ Copy `.env.example` to `.env` and fill in the values you need.
 | `TURSO_AUTH_TOKEN` | Required when `DATABASE_URL`/`TURSO_DATABASE_URL` points to Turso |
 | `NEXTAUTH_SECRET` | Session signing secret, at least 32 characters |
 | `NEXTAUTH_URL` | Public app URL, e.g. `https://gosafe.in` |
-| `GEMINI_API_KEY` | Required in production for the AI assistant |
+| `GEMINI_API_KEY` | AI assistant key (also accepted as `GOOGLE_GENERATIVE_AI_API_KEY`) — the site runs without it, the assistant stays offline |
 
 ### Payments
 
 | Variable | Description |
 |---|---|
-| `STRIPE_SECRET_KEY` | Stripe secret key (`sk_test_...` or `sk_live_...`) |
+| `STRIPE_SECRET_KEY` | Stripe secret key (`sk_test_...` or `sk_live_...`) — optional secondary gateway |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret |
-| `RAZORPAY_KEY_ID` | Razorpay key ID |
+| `RAZORPAY_KEY_ID` | Razorpay key ID (**primary gateway**) |
 | `RAZORPAY_KEY_SECRET` | Razorpay key secret |
 | `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook secret |
 | `PAYMENTS_DEMO_MODE` | `true` to complete bookings with mock payments when no gateway keys are set |
@@ -251,12 +251,14 @@ API routes are rate-limited in [`src/proxy.ts`](src/proxy.ts): auth requests are
 
 ## Payments
 
-The booking flow supports two gateways:
+The booking flow uses **Razorpay** as the primary gateway:
 
-- **Stripe** — creates a Checkout Session and confirms via `/api/webhooks/stripe`.
-- **Razorpay** — creates an order and confirms via `/api/webhooks/razorpay` or `/api/payments`.
+1. `POST /api/bookings` creates a `PENDING` booking and a payment record.
+2. `POST /api/razorpay/order` creates (or reuses) the Razorpay order.
+3. The Razorpay checkout modal opens in the browser; on success the client sends the payment signature to `POST /api/bookings/confirm`, which verifies it server-side and delivers the ticket.
+4. `POST /api/webhooks/razorpay` confirms the booking as a backup if the browser never reports back.
 
-Both use idempotency keys and verify webhook signatures. When gateway keys are missing:
+Stripe remains available as an optional secondary gateway (`/api/stripe/checkout` + `/api/webhooks/stripe`). Both paths verify gateway signatures and use idempotent payment records. When gateway keys are missing:
 
 - In development, payments run in mock mode automatically.
 - In production, set `PAYMENTS_DEMO_MODE=true` to allow the flow to complete with mock payments.
@@ -264,9 +266,11 @@ Both use idempotency keys and verify webhook signatures. When gateway keys are m
 ### Webhook URLs
 
 ```text
-Stripe:   https://your-domain.com/api/webhooks/stripe
 Razorpay: https://your-domain.com/api/webhooks/razorpay
+Stripe:   https://your-domain.com/api/webhooks/stripe
 ```
+
+For local Razorpay testing, expose your dev server with a tunnel (e.g. `ngrok http 3000`) and point the Razorpay dashboard webhook at the tunnel URL.
 
 For local Stripe testing:
 
@@ -285,7 +289,7 @@ The chat endpoint (`/api/chat`) uses Google Gemini through the Vercel AI SDK. It
 - Cancel a booking (after OTP verification)
 - Request an OTP by SMS
 
-Set `GEMINI_API_KEY` to enable it. The assistant is available from the floating widget on the site.
+Set `GEMINI_API_KEY` (or `GOOGLE_GENERATIVE_AI_API_KEY`) to enable it — without a key the endpoint replies with a clear 503 and the widget shows setup instructions instead of failing silently. The assistant is available from the floating widget on the site.
 
 ---
 
