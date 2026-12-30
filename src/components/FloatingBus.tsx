@@ -72,6 +72,31 @@ export default function FloatingBus() {
   const [menuOpen, setMenuOpen] = useState(false)
   const dragRef = useRef<{ dx: number; dy: number } | null>(null)
   const pressRef = useRef<{ x: number; y: number; moved: boolean }>({ x: 0, y: 0, moved: false })
+  const hoverCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Hover open/close: the menu stays up while the pointer is anywhere on the
+  // bus OR the list, and hides once it leaves both. The short grace period
+  // bridges the gap between the two elements so crossing it doesn't flicker.
+  // Tap-to-toggle still works on touch, where hover never fires.
+  function openMenu() {
+    if (hoverCloseTimer.current) {
+      clearTimeout(hoverCloseTimer.current)
+      hoverCloseTimer.current = null
+    }
+    setMenuOpen(true)
+  }
+
+  function scheduleClose() {
+    if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current)
+    hoverCloseTimer.current = setTimeout(() => setMenuOpen(false), 220)
+  }
+
+  // Clear a pending hover-close on unmount
+  useEffect(() => {
+    return () => {
+      if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current)
+    }
+  }, [])
 
   // Persist position
   useEffect(() => {
@@ -144,7 +169,13 @@ export default function FloatingBus() {
 
       {/* Sliding quick-links menu — kept separate so bus dragging stays smooth */}
       {menuOpen && (
-        <div id="gosafe-quick-links" className="fixed z-[61]" style={panelStyle}>
+        <div
+          id="gosafe-quick-links"
+          className="fixed z-[61]"
+          style={panelStyle}
+          onMouseEnter={openMenu}
+          onMouseLeave={scheduleClose}
+        >
           <div className="animate-menu-in overflow-hidden rounded-2xl border border-gray-200 bg-white/95 shadow-2xl shadow-gray-900/25 backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
             <div className="flex items-center justify-between border-b border-gray-100 px-3.5 py-2.5 dark:border-gray-800">
               <span className="text-[10px] font-black uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
@@ -185,13 +216,15 @@ export default function FloatingBus() {
 
       <button
         type="button"
-        aria-label="Floating GoSafe bus — drag to place, click for quick links"
+        aria-label="Floating GoSafe bus — drag to place, hover or tap for quick links"
         aria-expanded={menuOpen}
         aria-controls="gosafe-quick-links"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onMouseEnter={openMenu}
+        onMouseLeave={scheduleClose}
         style={{ left: pos.x, top: pos.y }}
         className={`fixed z-[60] select-none touch-none cursor-grab active:cursor-grabbing group transition-[transform] duration-150 ${
           dragging ? 'scale-110' : ''
