@@ -22,12 +22,13 @@ export async function POST(req: NextRequest) {
 
     const { bookingId, scheduleId, source, destination, date, seats, insurance } = await req.json()
 
-    if (!bookingId) {
+    const numericBookingId = typeof bookingId === 'number' ? bookingId : parseInt(String(bookingId), 10)
+    if (!Number.isFinite(numericBookingId) || numericBookingId <= 0) {
       return NextResponse.json({ error: 'Booking ID required' }, { status: 400 })
     }
 
     const booking = await prisma.booking.findUnique({
-      where: { id: bookingId },
+      where: { id: numericBookingId },
       include: { payments: { orderBy: { createdAt: 'asc' } } },
     })
 

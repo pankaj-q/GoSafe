@@ -31,6 +31,47 @@ interface ScheduleData {
   droppingPoints: { name: string; time: string }[]
 }
 
+type RazorpayOptions = {
+  key: string
+  amount: number
+  currency: string
+  name: string
+  description: string
+  order_id: string
+  prefill: { name: string; contact: string; email?: string }
+  theme: { color: string }
+  handler: (response: {
+    razorpay_payment_id: string
+    razorpay_order_id: string
+    razorpay_signature: string
+  }) => void
+  modal?: { ondismiss?: () => void }
+}
+
+type RazorpayInstance = {
+  open: () => void
+  on: (event: string, handler: (response: { error?: { description?: string } }) => void) => void
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance
+  }
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise(resolve => {
+    if (typeof window === 'undefined') return resolve(false)
+    if (window.Razorpay) return resolve(true)
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.onload = () => resolve(true)
+    script.onerror = () => resolve(false)
+    document.body.appendChild(script)
+  })
+}
+
 export default function BookingClient({ scheduleId }: { scheduleId: number }) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -231,31 +272,105 @@ export default function BookingClient({ scheduleId }: { scheduleId: number }) {
         return
       }
 
-      const bookingId = String(bookingData.booking?.id || bookingData.booking?.referenceCode || '')
-
-      const checkoutRes = await fetch('/api/stripe/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookingId,
-          scheduleId,
-          source,
-          destination,
-          date,
-          seats: selectedSeatsData.map(s => s.seatNumber).join(','),
-          insurance: String(insuranceOpted),
-        }),
-      })
-
-      const checkoutData = await checkoutRes.json()
-      if (!checkoutRes.ok || !checkoutData.url) {
-        setErrors({ submit: checkoutData.error || 'Failed to start payment' })
+      const bookingId = String(bookingData.booking?.id || '')
+      if (!bookingId) {
+        setErrors({ submit: 'Failed to create booking' })
         setPaying(false)
         return
       }
 
-      // Redirect to Stripe Checkout (or the mock success URL in dev)
-      window.location.assign(checkoutData.url)
+      // Create the Razorpay order for this booking
+      const orderRes = await fetch('/api/razorpay/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId }),
+      })
+      const orderData = await orderRes.json()
+      if (!orderRes.ok || !orderData.orderId) {
+        setErrors({ submit: orderData.error || 'Failed to start payment' })
+        setPaying(false)
+        return
+      }
+
+      const confirmQs = new URLSearchParams({
+        scheduleId: String(scheduleId),
+        source,
+        destination,
+        date,
+        seats: selectedSeatsData.map(s => s.seatNumber).join(','),
+        insurance: String(insuranceOpted),
+        amount: String(total),
+      }).toString()
+
+      const confirmBooking = async (payload: Record<string, string>) => {
+        const confirmRes = await fetch('/api/bookings/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const confirmData = await confirmRes.json().catch(() => null)
+        if (!confirmRes.ok) {
+          // The confirmation page retries and the webhook settles it as backup,
+          // so still navigate — it will show the live status honestly.
+          console.error('Booking confirm failed:', confirmData?.error)
+        }
+        window.location.assign(`/confirmation/${bookingId}?${confirmQs}&status=success`)
+      }
+
+      // Demo mode: no real gateway — settle the booking immediately.
+      if (orderData.mock) {
+        await confirmBooking({ bookingId })
+        return
+      }
+
+      // Real gateway: open the Razorpay checkout modal
+      const scriptLoaded = await loadRazorpayScript()
+      if (!scriptLoaded || typeof window === 'undefined' || !window.Razorpay) {
+        setErrors({ submit: 'Could not load the payment gateway. Please check your connection and try again.' })
+        setPaying(false)
+        return
+      }
+
+      const options = {
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: 'GoSafe',
+        description: `Booking ${orderData.referenceCode}`,
+        order_id: orderData.orderId,
+        prefill: {
+          name: contactName,
+          contact: contactPhone,
+          email: contactEmail || undefined,
+        },
+        theme: { color: '#1d4ed8' },
+        handler: (response: {
+          razorpay_payment_id: string
+          razorpay_order_id: string
+          razorpay_signature: string
+        }) => {
+          void confirmBooking({
+            bookingId,
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature,
+          })
+        },
+        modal: {
+          ondismiss: () => setPaying(false),
+        },
+      }
+
+      const razorpay = new window.Razorpay(options)
+      razorpay.on('payment.failed', (response: { error?: { description?: string } }) => {
+        setErrors({
+          submit: response?.error?.description
+            ? `Payment failed: ${response.error.description}`
+            : 'Payment failed. Please try again.',
+        })
+        setPaying(false)
+      })
+      razorpay.open()
     } catch {
       setErrors({ submit: 'Something went wrong. Please try again.' })
       setPaying(false)

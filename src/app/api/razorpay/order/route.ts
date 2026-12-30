@@ -13,17 +13,22 @@ export async function POST(req: NextRequest) {
 
     const { bookingId } = await req.json()
 
-    if (!bookingId) {
+    const numericBookingId = typeof bookingId === 'number' ? bookingId : parseInt(String(bookingId), 10)
+    if (!Number.isFinite(numericBookingId) || numericBookingId <= 0) {
       return NextResponse.json({ error: 'Booking ID required' }, { status: 400 })
     }
 
     const booking = await prisma.booking.findUnique({
-      where: { id: bookingId },
+      where: { id: numericBookingId },
       include: { payments: true },
     })
 
     if (!booking) {
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 })
+    }
+
+    if (booking.status === 'CONFIRMED' || booking.payments.some(p => p.status === 'CAPTURED')) {
+      return NextResponse.json({ error: 'Booking already confirmed' }, { status: 409 })
     }
 
     const amountInPaise = Math.round(booking.totalAmount * 100)
@@ -38,16 +43,33 @@ export async function POST(req: NextRequest) {
       },
     })
 
-    await prisma.payment.create({
-      data: {
-        bookingId: booking.id,
-        amount: amountInPaise,
-        currency: 'INR',
-        status: 'CREATED',
-        idempotencyKey: order.mock ? `mock_${receipt}` : receipt,
-        razorpayOrderId: order.id,
-      },
-    })
+    // Reuse the payment record created with the booking instead of piling up
+    // one row per checkout attempt (idempotencyKey/razorpayOrderId are unique).
+    // Only CREATED rows are reused — a CAPTURED row must never be overwritten.
+    const createdPayment = booking.payments.find(p => p.status === 'CREATED')
+
+    if (createdPayment) {
+      await prisma.payment.update({
+        where: { id: createdPayment.id },
+        data: {
+          amount: amountInPaise,
+          currency: 'INR',
+          idempotencyKey: order.mock ? `mock_${receipt}` : receipt,
+          razorpayOrderId: order.id,
+        },
+      })
+    } else {
+      await prisma.payment.create({
+        data: {
+          bookingId: booking.id,
+          amount: amountInPaise,
+          currency: 'INR',
+          status: 'CREATED',
+          idempotencyKey: order.mock ? `mock_${receipt}` : receipt,
+          razorpayOrderId: order.id,
+        },
+      })
+    }
 
     return NextResponse.json({
       orderId: order.id,

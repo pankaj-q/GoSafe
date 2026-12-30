@@ -15,12 +15,13 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { bookingId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = body
 
-    if (!bookingId) {
+    const numericBookingId = typeof bookingId === 'number' ? bookingId : parseInt(String(bookingId), 10)
+    if (!Number.isFinite(numericBookingId) || numericBookingId <= 0) {
       return NextResponse.json({ error: 'Booking ID required' }, { status: 400 })
     }
 
     const booking = await prisma.booking.findUnique({
-      where: { id: bookingId },
+      where: { id: numericBookingId },
       include: { payments: true },
     })
 
@@ -41,6 +42,10 @@ export async function POST(req: NextRequest) {
       if (!isValid) {
         return NextResponse.json({ error: 'Invalid payment signature' }, { status: 400 })
       }
+    } else if (process.env.NODE_ENV === 'production' && process.env.PAYMENTS_DEMO_MODE !== 'true') {
+      // Confirming without a gateway signature is only allowed in demo mode —
+      // otherwise anyone could confirm a pending booking without paying.
+      return NextResponse.json({ error: 'Payment verification required' }, { status: 402 })
     }
 
     await prisma.$transaction(async (tx) => {

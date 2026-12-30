@@ -1,9 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { CheckCircle, Bus, Download, Smartphone, Mail, ArrowRight, Loader2, FileText } from 'lucide-react'
+import { CheckCircle, Bus, Download, Smartphone, Mail, ArrowRight, Loader2, FileText, XCircle, Clock } from 'lucide-react'
 import NavHeader from '@/components/NavHeader'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
@@ -49,22 +49,65 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
   const [pdfReady, setPdfReady] = useState(false)
   const [sentTo, setSentTo] = useState<{ email?: boolean; whatsapp?: boolean }>({})
 
+  const fetchBooking = useCallback(async (): Promise<BookingData | null> => {
+    try {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(bookingId)}`)
+      if (!res.ok) return null
+      const data = await res.json()
+      return (data?.booking as BookingData) || null
+    } catch {
+      return null
+    }
+  }, [bookingId])
+
   useEffect(() => {
     if (!bookingId) return
 
-    fetch(`/api/bookings/${encodeURIComponent(bookingId)}`)
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (data?.booking) {
-          setBooking(data.booking)
-          setRefNo(data.booking.referenceCode || bookingId || genRef())
-        } else {
-          setRefNo(bookingId || genRef())
+    let cancelled = false
+    let pollTimer: ReturnType<typeof setTimeout> | undefined
+    const arrivedFromPayment = searchParams.get('status') === 'success'
+
+    async function load(attempt: number) {
+      const data = await fetchBooking()
+      if (cancelled) return
+
+      if (attempt === 0) setLoading(false)
+
+      if (data) {
+        setBooking(data)
+        setRefNo(data.referenceCode || bookingId || genRef())
+
+        // Arrived right after paying but the booking is still PENDING: try to
+        // settle it directly (works in demo mode), then poll a few times so a
+        // late webhook still flips the page to CONFIRMED.
+        if (data.status === 'PENDING' && arrivedFromPayment) {
+          if (attempt === 0) {
+            try {
+              await fetch('/api/bookings/confirm', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ bookingId }),
+              })
+            } catch {
+              /* the webhook will settle it as backup */
+            }
+          }
+          if (attempt < 5 && !cancelled) {
+            pollTimer = setTimeout(() => { void load(attempt + 1) }, attempt === 0 ? 1200 : 2500)
+          }
+          return
         }
-      })
-      .catch(() => setRefNo(bookingId || genRef()))
-      .finally(() => setLoading(false))
-  }, [bookingId])
+      } else {
+        setRefNo(bookingId || genRef())
+      }
+    }
+
+    void load(0)
+    return () => {
+      cancelled = true
+      if (pollTimer) clearTimeout(pollTimer)
+    }
+  }, [bookingId, fetchBooking, searchParams])
 
   function handleSend(type: 'whatsapp' | 'email') {
     setSentTo(prev => ({ ...prev, [type]: true }))
@@ -84,6 +127,44 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
     operatorName: booking?.operatorName || 'Royal Travels',
   }
 
+  const bookingStatus = booking?.status
+  const isConfirmed = bookingStatus === 'CONFIRMED'
+  const isCancelled = bookingStatus === 'CANCELLED'
+  const showTicket = isConfirmed
+
+  const header = loading
+    ? {
+        icon: <Loader2 className="w-9 h-9 text-blue-600 animate-spin" />,
+        ring: 'bg-blue-400/40',
+        iconBg: 'bg-blue-100 dark:bg-blue-500/20',
+        title: 'Confirming your payment…',
+        subtitle: 'This usually takes a few seconds — please wait.',
+      }
+    : isConfirmed
+      ? {
+          icon: <CheckCircle className="w-9 h-9 text-green-600" />,
+          ring: 'bg-green-400/40',
+          iconBg: 'bg-green-100 dark:bg-green-500/20',
+          title: 'Booking Confirmed!',
+          subtitle: 'Your ticket has been booked successfully',
+        }
+      : isCancelled
+        ? {
+            icon: <XCircle className="w-9 h-9 text-red-600" />,
+            ring: 'bg-red-400/40',
+            iconBg: 'bg-red-100 dark:bg-red-500/20',
+            title: 'Booking Cancelled',
+            subtitle: 'This booking has been cancelled. Any refund follows the cancellation policy.',
+          }
+        : {
+            icon: <Clock className="w-9 h-9 text-amber-600" />,
+            ring: 'bg-amber-400/40',
+            iconBg: 'bg-amber-100 dark:bg-amber-500/20',
+            title: 'Payment is being confirmed',
+            subtitle:
+              'Your payment was received — we are finalizing your booking. It will be confirmed shortly; check My Bookings if this page does not update.',
+          }
+
   return (
     <>
       <NavHeader />
@@ -91,23 +172,25 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
         <div className="gosafe-container py-8 sm:py-12">
           <div className="max-w-2xl mx-auto text-center mb-8 animate-fade-in">
             <div className="relative w-16 h-16 mx-auto mb-4">
-              <div className="absolute inset-0 rounded-full bg-green-400/40 animate-celebrate-ring" />
-              <div className="relative w-16 h-16 rounded-full bg-green-100 dark:bg-green-500/20 flex items-center justify-center animate-pop-in">
-                <CheckCircle className="w-9 h-9 text-green-600" />
+              <div className={`absolute inset-0 rounded-full ${header.ring} animate-celebrate-ring`} />
+              <div className={`absolute inset-0 rounded-full ${header.iconBg} flex items-center justify-center animate-pop-in`}>
+                {header.icon}
               </div>
             </div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-1">Booking Confirmed!</h1>
-            <p className="text-gray-500 dark:text-gray-400 text-sm">Your ticket has been booked successfully</p>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-1">{header.title}</h1>
+            <p className="text-gray-500 dark:text-gray-400 text-sm">{header.subtitle}</p>
             <div className="mt-3 inline-block bg-blue-50 dark:bg-blue-500/10 px-4 py-2 rounded-lg">
               <span className="text-xs text-gray-500 dark:text-gray-400">Reference No.</span>
               <div className="text-lg font-bold text-blue-700 dark:text-blue-300 tracking-wider">
-                {loading ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : refNo}
+                {loading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : refNo}
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div className="animate-slide-up">
+              {showTicket ? (
+              <>
               <div className="flex items-center justify-between mb-2">
                 <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2">
                   <FileText className="w-4 h-4 text-blue-600" />
@@ -156,6 +239,22 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
                   <Download className="w-4 h-4" />
                   Download Ticket PDF
                 </a>
+              )}
+              </>
+              ) : (
+                <div className="gosafe-card dark:bg-gray-900 dark:border-gray-800 bg-white flex flex-col items-center justify-center h-[520px] sm:h-[560px] text-center px-6">
+                  <FileText className="w-10 h-10 text-gray-300 dark:text-gray-600 mb-3" />
+                  <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    {isCancelled
+                      ? 'No ticket for a cancelled booking'
+                      : 'Your e-ticket will appear here once the booking is confirmed'}
+                  </p>
+                  {!isCancelled && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      You will also receive it by email and WhatsApp.
+                    </p>
+                  )}
+                </div>
               )}
             </div>
 

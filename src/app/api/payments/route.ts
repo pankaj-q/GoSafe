@@ -15,7 +15,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { bookingId, razorpayOrderId, razorpayPaymentId, razorpaySignature, idempotencyKey } = body
 
-    if (!bookingId || !idempotencyKey) {
+    const numericBookingId = typeof bookingId === 'number' ? bookingId : parseInt(String(bookingId), 10)
+    if (!Number.isFinite(numericBookingId) || numericBookingId <= 0 || !idempotencyKey) {
       return NextResponse.json({ error: 'Booking ID and idempotency key required' }, { status: 400 })
     }
 
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
     if (razorpayPaymentId) {
       // Mark captured AND deliver the ticket (PDF + email + WhatsApp) via the
       // shared, idempotent confirm path — not a bare status flip.
-      await confirmPaidBooking(bookingId)
+      await confirmPaidBooking(numericBookingId)
     }
 
     return NextResponse.json({ success: true, payment })
