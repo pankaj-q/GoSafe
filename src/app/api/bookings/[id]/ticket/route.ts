@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { generateTicketPDF } from '@/lib/pdf'
+import { auth } from '@/app/api/auth/[...nextauth]/route'
+import { canAccessBooking } from '@/lib/bookingAccess'
 
 export async function GET(
   req: NextRequest,
@@ -28,6 +30,13 @@ export async function GET(
     })
 
     if (!booking) {
+      return new Response('Booking not found', { status: 404 })
+    }
+
+    const session = await auth()
+    if (!canAccessBooking(req, booking, session?.user?.id ?? null)) {
+      // The e-ticket contains passenger PII — never serve it to an
+      // unauthenticated caller who can guess sequential booking IDs.
       return new Response('Booking not found', { status: 404 })
     }
 

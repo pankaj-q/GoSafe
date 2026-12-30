@@ -9,6 +9,24 @@ export async function GET(
   const sessionId = new URL(req.url).searchParams.get('session') || ''
 
   try {
+    const numericScheduleId = Number(scheduleId)
+
+    // Clear stale holds so they don't block seats forever
+    await prisma.bookingHold.deleteMany({
+      where: { scheduleId: numericScheduleId, expiresAt: { lt: new Date() } },
+    })
+
+    // Same for stale checkouts: PENDING bookings nobody completed would
+    // otherwise show as BOOKED to every customer, permanently.
+    await prisma.booking.updateMany({
+      where: {
+        scheduleId: numericScheduleId,
+        status: 'PENDING',
+        createdAt: { lt: new Date(Date.now() - 30 * 60_000) },
+      },
+      data: { status: 'CANCELLED' },
+    })
+
     const schedule = await prisma.schedule.findUnique({
       where: { id: Number(scheduleId) },
       include: {
@@ -25,11 +43,6 @@ export async function GET(
     if (!schedule) {
       return NextResponse.json({ error: 'Schedule not found' }, { status: 404 })
     }
-
-    // Clear stale holds so they don't block seats forever
-    await prisma.bookingHold.deleteMany({
-      where: { scheduleId: schedule.id, expiresAt: { lt: new Date() } },
-    })
 
     const bookedSeatIds = new Set(
       schedule.bookings.flatMap(b => b.passengers.map(p => p.seatId))

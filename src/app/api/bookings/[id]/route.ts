@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { auth } from '@/app/api/auth/[...nextauth]/route'
+import { canAccessBooking } from '@/lib/bookingAccess'
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -27,6 +29,13 @@ export async function GET(
     })
 
     if (!booking) {
+      return NextResponse.json({ error: 'Booking not found' }, { status: 404 })
+    }
+
+    const session = await auth()
+    if (!canAccessBooking(req, booking, session?.user?.id ?? null)) {
+      // Sequential IDs made this endpoint enumerable — only the owner's
+      // session or the browser that created the booking may read it.
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 })
     }
 

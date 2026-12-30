@@ -129,7 +129,7 @@ export default function SeatLayout({ seats, selectedSeats, onSeatToggle }: SeatL
     const sideSeats = deckSeats.filter(s => s.colPos < aisleCol).length > 0
 
     return (
-      <div>
+      <div key={floor}>
         <button
           onClick={() => toggleCollapse(floor)}
           className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-2 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"

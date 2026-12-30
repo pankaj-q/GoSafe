@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useSyncExternalStore } from 'react'
 import { Bus, BadgePercent, Radio, CalendarDays, Search, Headphones, Clock, Navigation, Ticket } from 'lucide-react'
 import Link from 'next/link'
 
@@ -48,8 +48,33 @@ function loadSavedPos(): { x: number; y: number } {
   return { x: DEFAULT_X, y: DEFAULT_Y }
 }
 
+// Snapshot plumbing for useSyncExternalStore: the server always renders the
+// default corner; the client reads localStorage once and caches the result so
+// getSnapshot returns a stable reference (React re-reads on identity change).
+const SERVER_POS = { x: DEFAULT_X, y: DEFAULT_Y }
+let savedPosCache: { x: number; y: number } | null = null
+
+function subscribeToPos() {
+  return () => {}
+}
+
+function getSavedPos() {
+  if (!savedPosCache) savedPosCache = loadSavedPos()
+  return savedPosCache
+}
+
+function getServerPos() {
+  return SERVER_POS
+}
+
 export default function FloatingBus() {
-  const [pos, setPos] = useState(loadSavedPos)
+  // Restoring the dragged position in useState caused a hydration mismatch on
+  // every page (server rendered 20px/20px, client rendered the saved spot).
+  // React hydrates with getServerPos, then swaps to the saved value with no
+  // mismatch — drag state takes over from there.
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null)
+  const savedPos = useSyncExternalStore(subscribeToPos, getSavedPos, getServerPos)
+  const pos = dragPos ?? savedPos
   const [dragging, setDragging] = useState(false)
   const [burstOpen, setBurstOpen] = useState(false)
   const dragRef = useRef<{ dx: number; dy: number } | null>(null)
@@ -105,7 +130,7 @@ export default function FloatingBus() {
     if (!dragRef.current) return
     const moved = Math.abs(e.clientX - pressRef.current.x) + Math.abs(e.clientY - pressRef.current.y) > 6
     if (moved) pressRef.current.moved = true
-    setPos({
+    setDragPos({
       x: Math.max(0, Math.min(window.innerWidth - BUS_W, e.clientX - dragRef.current.dx)),
       y: Math.max(0, Math.min(window.innerHeight - BUS_H, e.clientY - dragRef.current.dy)),
     })

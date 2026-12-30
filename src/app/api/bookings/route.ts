@@ -4,6 +4,7 @@ import { auth } from '@/app/api/auth/[...nextauth]/route'
 import { prisma } from '@/lib/prisma'
 import { generateReference, calculateGST } from '@/lib/utils'
 import { bookingFormSchema } from '@/lib/validations'
+import { setBookingAccessCookie } from '@/lib/bookingAccess'
 
 const MAX_PASSENGERS = 10
 const MAX_BODY_SIZE = 65536
@@ -84,6 +85,80 @@ export async function POST(req: NextRequest) {
     const referenceCode = generateReference()
     const session = await auth()
     const userId = session?.user?.id ? parseInt(session.user.id, 10) : undefined
+
+    // Release seats stuck behind checkouts nobody finished: a PENDING booking
+    // older than 30 minutes otherwise renders as BOOKED forever and blocks the
+    // seat for every other customer (holds expire, bookings did not).
+    await prisma.booking.updateMany({
+      where: {
+        scheduleId,
+        status: 'PENDING',
+        createdAt: { lt: new Date(Date.now() - 30 * 60_000) },
+      },
+      data: { status: 'CANCELLED' },
+    })
+
+    // A failed or dismissed payment leaves a fresh PENDING booking holding
+    // these exact seats. Reuse it on retry so the customer re-enters checkout
+    // instead of being blocked by their own booking ("seats are already
+    // booked" with no way to pay).
+    if (selectedSeatIds && selectedSeatIds.length > 0) {
+      const ownPending = await prisma.booking.findFirst({
+        where: {
+          scheduleId,
+          status: 'PENDING',
+          contactPhone,
+          journeyDate: bookingDate,
+          passengers: { every: { seatId: { in: selectedSeatIds } } },
+        },
+        include: { passengers: true, payments: true },
+      })
+
+      if (ownPending && ownPending.passengers.length === selectedSeatIds.length) {
+        await prisma.$transaction([
+          prisma.bookingPassenger.deleteMany({ where: { bookingId: ownPending.id } }),
+          prisma.booking.update({
+            where: { id: ownPending.id },
+            data: {
+              passengerCount,
+              totalAmount,
+              gstAmount: gst,
+              insuranceAmount,
+              insuranceOpted,
+              contactName,
+              contactEmail: contactEmail || null,
+              passengers: {
+                create: passengers.map((p, i) => ({
+                  seatId: selectedSeatIds[i],
+                  name: p.name,
+                  age: p.age,
+                  gender: p.gender,
+                })),
+              },
+            },
+          }),
+        ])
+
+        const reusedPayment = ownPending.payments[0]
+        const reuseRes = NextResponse.json({
+          booking: {
+            id: ownPending.id,
+            referenceCode: ownPending.referenceCode,
+            totalAmount,
+            status: 'PENDING',
+          },
+          payment: reusedPayment
+            ? {
+                id: reusedPayment.id,
+                amount: reusedPayment.amount,
+                idempotencyKey: reusedPayment.idempotencyKey,
+              }
+            : null,
+        })
+        setBookingAccessCookie(reuseRes, ownPending.id)
+        return reuseRes
+      }
+    }
 
     // Atomic: seat conflict check + booking creation happen in ONE transaction
     // so two concurrent requests can't both pass the availability check.
@@ -166,7 +241,7 @@ export async function POST(req: NextRequest) {
       return { booking, payment }
     })
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       booking: {
         id: booking.id,
         referenceCode: booking.referenceCode,
@@ -179,6 +254,8 @@ export async function POST(req: NextRequest) {
         idempotencyKey: payment.idempotencyKey,
       },
     })
+    setBookingAccessCookie(res, booking.id)
+    return res
   } catch (error) {
     if (error instanceof SeatConflictError) {
       return NextResponse.json(

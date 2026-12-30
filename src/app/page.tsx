@@ -248,7 +248,10 @@ export default function Home() {
               return (
                 <div key={i} className="text-center relative">
                   {i < howItWorks.length - 1 && (
-                    <div className="hidden sm:block absolute top-8 left-[60%] w-[80%] h-0.5 border-t-2 border-dashed border-gray-200 dark:border-gray-700" />
+                    // 140% of the cell would overflow the page when this step
+                    // sits in the right column of the 2-col (sm) layout, so the
+                    // connector only shows at md+ where a neighbour follows it.
+                    <div className={`hidden ${i === 1 ? 'md:block' : 'sm:block'} absolute top-8 left-[60%] w-[80%] h-0.5 border-t-2 border-dashed border-gray-200 dark:border-gray-700`} />
                   )}
                   <div className="w-14 h-14 rounded-full bg-primary-light dark:bg-primary/30 flex items-center justify-center mx-auto mb-3 relative">
                     <div className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-accent text-white text-[10px] font-bold flex items-center justify-center">

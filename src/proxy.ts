@@ -12,7 +12,13 @@ type LimitGroup = 'auth' | 'read' | 'write' | 'webhook'
 
 function groupFor(pathname: string, method: string): LimitGroup {
   if (pathname.startsWith('/api/webhooks')) return 'webhook'
-  if (pathname.startsWith('/api/auth')) return 'auth'
+  if (pathname.startsWith('/api/auth')) {
+    // GETs here (session/csrf/providers) fire on every page load — throttling
+    // them at 10/min breaks normal browsing. The tight limit is for
+    // credential submissions (signin/callback/signup POSTs).
+    if (method === 'GET') return 'read'
+    return 'auth'
+  }
   const write = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
   if (write.has(method)) return 'write'
   return 'read'

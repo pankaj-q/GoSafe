@@ -47,11 +47,16 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
   const [booking, setBooking] = useState<BookingData | null>(null)
   const [loading, setLoading] = useState(Boolean(bookingId))
   const [pdfReady, setPdfReady] = useState(false)
-  const [sentTo, setSentTo] = useState<{ email?: boolean; whatsapp?: boolean }>({})
+  const [denied, setDenied] = useState(false)
 
   const fetchBooking = useCallback(async (): Promise<BookingData | null> => {
     try {
       const res = await fetch(`/api/bookings/${encodeURIComponent(bookingId)}`)
+      if (res.status === 403 || res.status === 404) {
+        // Booking details are owner-only (session or the browser that booked)
+        setDenied(true)
+        return null
+      }
       if (!res.ok) return null
       const data = await res.json()
       return (data?.booking as BookingData) || null
@@ -109,10 +114,6 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
     }
   }, [bookingId, fetchBooking, searchParams])
 
-  function handleSend(type: 'whatsapp' | 'email') {
-    setSentTo(prev => ({ ...prev, [type]: true }))
-  }
-
   const display = {
     source: source || booking?.source || 'Delhi',
     destination: destination || booking?.destination || 'Varanasi',
@@ -126,6 +127,13 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
     busType: booking?.busType ? booking.busType.replace(/_/g, ' ') : 'AC Sleeper',
     operatorName: booking?.operatorName || 'Royal Travels',
   }
+
+  // Real share actions (previously these were buttons that faked "Sent ✓"
+  // without sending anything): WhatsApp's share picker and the user's own
+  // mail client, both prefilled with the ticket details.
+  const shareText = `GoSafe ticket ${refNo}: ${display.source} → ${display.destination}, ${formatDate(display.date)}, departs ${display.departureTime}, seat(s) ${display.seats || '—'}. Total ${formatCurrency(Number(display.amount))}.`
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`
+  const emailHref = `mailto:?subject=${encodeURIComponent(`GoSafe ticket ${refNo}`)}&body=${encodeURIComponent(shareText)}`
 
   const bookingStatus = booking?.status
   const isConfirmed = bookingStatus === 'CONFIRMED'
@@ -156,7 +164,16 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
             title: 'Booking Cancelled',
             subtitle: 'This booking has been cancelled. Any refund follows the cancellation policy.',
           }
-        : {
+        : denied
+          ? {
+              icon: <XCircle className="w-9 h-9 text-gray-400" />,
+              ring: 'bg-gray-400/30',
+              iconBg: 'bg-gray-100 dark:bg-gray-800',
+              title: 'Booking details unavailable',
+              subtitle:
+                'This link only works in the browser the booking was made from. Sign in to My Bookings to view your ticket.',
+            }
+          : {
             icon: <Clock className="w-9 h-9 text-amber-600" />,
             ring: 'bg-amber-400/40',
             iconBg: 'bg-amber-100 dark:bg-amber-500/20',
@@ -249,7 +266,7 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
                       ? 'No ticket for a cancelled booking'
                       : 'Your e-ticket will appear here once the booking is confirmed'}
                   </p>
-                  {!isCancelled && (
+                  {!isCancelled && !denied && (
                     <p className="text-xs text-gray-500 dark:text-gray-400">
                       You will also receive it by email and WhatsApp.
                     </p>
@@ -315,22 +332,23 @@ export default function ConfirmationClient({ bookingId }: { bookingId: string })
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  onClick={() => handleSend('whatsapp')}
-                  className={`gosafe-btn gosafe-btn-secondary justify-center ${sentTo.whatsapp ? 'border-green-400 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10' : ''}`}
-                >
-                  <Smartphone className="w-4 h-4" />
-                  {sentTo.whatsapp ? 'Sent ✓' : 'WhatsApp'}
-                </button>
-                <button
-                  onClick={() => handleSend('email')}
-                  className={`gosafe-btn gosafe-btn-secondary justify-center ${sentTo.email ? 'border-green-400 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10' : ''}`}
-                >
-                  <Mail className="w-4 h-4" />
-                  {sentTo.email ? 'Sent ✓' : 'Email'}
-                </button>
-              </div>
+              {!denied && (
+                <div className="grid grid-cols-2 gap-3">
+                  <a
+                    href={whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="gosafe-btn gosafe-btn-secondary justify-center"
+                  >
+                    <Smartphone className="w-4 h-4" />
+                    WhatsApp
+                  </a>
+                  <a href={emailHref} className="gosafe-btn gosafe-btn-secondary justify-center">
+                    <Mail className="w-4 h-4" />
+                    Email
+                  </a>
+                </div>
+              )}
 
               <Link href="/" className="block w-full gosafe-btn gosafe-btn-secondary justify-center">
                 <ArrowRight className="w-4 h-4" />
