@@ -1,5 +1,52 @@
 import Link from 'next/link'
-import { Bus, Mail, Phone, MapPin, Globe, MessageCircle, Video, ArrowUpRight } from 'lucide-react'
+import { Bus, Mail, Phone, MapPin, ArrowUpRight } from 'lucide-react'
+
+// lucide-react no longer ships brand icons, so these two are drawn inline in
+// the same 24px/stroke style as the rest of the footer icons.
+function LinkedInIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3V9zm6 0h3.8v1.7h.05c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.78 2.65 4.78 6.1V21h-4v-5.4c0-1.3-.02-2.96-1.8-2.96-1.8 0-2.08 1.4-2.08 2.86V21H9V9z" />
+    </svg>
+  )
+}
+
+function InstagramIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2" y="2" width="20" height="20" rx="5" />
+      <circle cx="12" cy="12" r="4.5" />
+      <circle cx="17.3" cy="6.7" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+function YouTubeIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2" y="5" width="20" height="14" rx="4" />
+      <path d="M10 9.2v5.6l5-2.8z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
 
 const footerLinks = {
   company: [
@@ -35,11 +82,12 @@ const paymentMethods = [
   'Visa', 'Mastercard', 'UPI', 'NetBanking', 'Paytm', 'Google Pay', 'PhonePe', 'Razorpay',
 ]
 
+// Real profiles only — the previous entries pointed at placeholder brand
+// accounts (facebook.com/gosafe, x.com/gosafe, …) that don't exist.
 const socialLinks = [
-  { icon: Globe, href: 'https://www.facebook.com/gosafe', label: 'Facebook' },
-  { icon: MessageCircle, href: 'https://x.com/gosafe', label: 'Twitter' },
-  { icon: Globe, href: 'https://www.instagram.com/gosafe', label: 'Instagram' },
-  { icon: Video, href: 'https://www.youtube.com/@gosafe', label: 'Youtube' },
+  { icon: LinkedInIcon, href: 'https://linkedin.com/in/pankaj-q', label: 'LinkedIn' },
+  { icon: InstagramIcon, href: 'https://bpankaj.online', label: 'Instagram' },
+  { icon: YouTubeIcon, href: 'https://youtu.be/kEvOV3E7wF4?si=LD9NdnddpApLr4by', label: 'YouTube' },
 ]
 
 export default function Footer() {
