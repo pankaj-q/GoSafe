@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react'
-import { Bus, BadgePercent, Radio, CalendarDays, Search, Headphones, Clock, Navigation, Ticket } from 'lucide-react'
+import { Bus, BadgePercent, Radio, CalendarDays, Search, Headphones, Clock, Navigation, Ticket, ArrowUpRight, X } from 'lucide-react'
 import Link from 'next/link'
 
 const STORAGE_KEY = 'gosafe-floating-bus'
@@ -10,18 +10,11 @@ const DEFAULT_Y = 20
 const BUS_W = 48
 const BUS_H = 36
 
-// Per-chip placement: each keyword gets its own angle + distance from the bus
-// so they scatter around it instead of riding one orbit track.
-const CHIP_LAYOUT = [
-  { angle: 0, r: 115 },
-  { angle: 45, r: 160 },
-  { angle: 90, r: 120 },
-  { angle: 135, r: 165 },
-  { angle: 180, r: 118 },
-  { angle: 225, r: 155 },
-  { angle: 270, r: 122 },
-  { angle: 315, r: 158 },
-]
+// Quick-links card measurements — used to keep the panel on-screen
+// (open toward the side that has room, flip up when the bus sits low).
+// Real height: header ~33 + nav padding 16 + 8 rows × 48 ≈ 445; round up.
+const PANEL_W = 216
+const PANEL_H = 448
 
 const keywords = [
   { label: 'Offers', href: '/offers', icon: BadgePercent },
@@ -76,11 +69,9 @@ export default function FloatingBus() {
   const savedPos = useSyncExternalStore(subscribeToPos, getSavedPos, getServerPos)
   const pos = dragPos ?? savedPos
   const [dragging, setDragging] = useState(false)
-  const [burstOpen, setBurstOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const dragRef = useRef<{ dx: number; dy: number } | null>(null)
   const pressRef = useRef<{ x: number; y: number; moved: boolean }>({ x: 0, y: 0, moved: false })
-  const chipRefs = useRef<(HTMLAnchorElement | null)[]>([])
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Persist position
   useEffect(() => {
@@ -89,35 +80,15 @@ export default function FloatingBus() {
     } catch { /* ignore */ }
   }, [pos])
 
-  // Auto-close the burst after a while
+  // Esc closes the quick-links menu
   useEffect(() => {
-    if (closeTimer.current) clearTimeout(closeTimer.current)
-    if (burstOpen) {
-      closeTimer.current = setTimeout(() => setBurstOpen(false), 9000)
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
     }
-    return () => {
-      if (closeTimer.current) clearTimeout(closeTimer.current)
-    }
-  }, [burstOpen])
-
-  // 3D scatter: chips float around the bus at their own angle/distance, gently bobbing
-  useEffect(() => {
-    if (!burstOpen) return
-    let t = 0
-    let raf = 0
-    const step = () => {
-      t += 1
-      chipRefs.current.forEach((chip, i) => {
-        if (!chip) return
-        const { angle, r } = CHIP_LAYOUT[i % CHIP_LAYOUT.length]
-        const wobble = Math.sin(t / 26 + i) * 12
-        chip.style.transform = `translate(-50%, -50%) rotateY(${angle}deg) translateZ(${r + wobble}px) rotateY(${-angle}deg)`
-      })
-      raf = requestAnimationFrame(step)
-    }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
-  }, [burstOpen])
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     pressRef.current = { x: e.clientX, y: e.clientY, moved: false }
@@ -140,107 +111,74 @@ export default function FloatingBus() {
     const wasClick = !pressRef.current.moved
     dragRef.current = null
     setDragging(false)
-    if (wasClick) setBurstOpen(o => !o)
+    if (wasClick) setMenuOpen(o => !o)
     try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
   }
 
-  const cx = pos.x + BUS_W / 2
-  const cy = pos.y + BUS_H / 2
+  // Panel placement: open toward the side with room, flip up when the bus
+  // sits low. Only computed while open (after a click), so `window` exists.
+  const vw = typeof window === 'undefined' ? 1280 : window.innerWidth
+  const vh = typeof window === 'undefined' ? 800 : window.innerHeight
+  const openLeft = pos.x + BUS_W + 12 + PANEL_W > vw - 12
+  const panelX = openLeft ? Math.max(12, pos.x - PANEL_W - 12) : pos.x + BUS_W + 12
+  const panelY = Math.max(12, Math.min(vh - 12 - PANEL_H, pos.y - 40))
+  const panelStyle = {
+    left: panelX,
+    top: panelY,
+    width: PANEL_W,
+    maxHeight: 'calc(100vh - 24px)',
+    '--menu-from': openLeft ? '16px' : '-16px',
+  } as React.CSSProperties
 
   return (
     <>
       {/* Click-away backdrop */}
-      {burstOpen && (
+      {menuOpen && (
         <button
-          aria-label="Close floating bus keywords"
-          onClick={() => setBurstOpen(false)}
+          aria-label="Close quick links"
+          onClick={() => setMenuOpen(false)}
           className="fixed inset-0 z-[59] cursor-default"
           style={{ background: 'transparent' }}
         />
       )}
 
-      {/* 3D keyword burst — rendered separately so bus dragging stays smooth */}
-      {burstOpen && (
-        <div
-          className="fixed z-[61] pointer-events-none animate-pop-in"
-          style={{ left: cx, top: cy, perspective: 900 }}
-        >
-          {/* Orbit ring (chip holder) — chips carry their own 3D transform */}
-          <div className="absolute left-0 top-0" style={{ transformStyle: 'preserve-3d' }}>
-            {keywords.map((k, i) => {
-              const Icon = k.icon
-              const { angle, r } = CHIP_LAYOUT[i % CHIP_LAYOUT.length]
-              return (
-                <Link
-                  key={k.label}
-                  ref={el => { chipRefs.current[i] = el }}
-                  href={k.href}
-                  onClick={() => setBurstOpen(false)}
-                  className="absolute left-0 top-0 pointer-events-auto"
-                  style={{
-                    transformStyle: 'preserve-3d',
-                    transform: `translate(-50%, -50%) rotateY(${angle}deg) translateZ(${r}px) rotateY(${-angle}deg)`,
-                  }}
-                >
-                  <span
-                    className="flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2 rounded-full font-[Aquire] text-sm sm:text-base tracking-wider text-white italic"
-                    style={{
-                      background: 'linear-gradient(135deg, #ff6b35, #e14e18)',
-                      boxShadow: '0 6px 20px rgba(255, 107, 53, 0.45), inset 0 1px 0 rgba(255,255,255,0.35)',
-                      textShadow: '0 1px 2px rgba(0,0,0,0.35)',
-                    }}
-                  >
-                    <Icon className="w-3.5 h-3.5 text-white" />
-                    {k.label}
-                  </span>
-                </Link>
-              )
-            })}
-          </div>
-
-          {/* Spinning 3D cube */}
-          <div className="absolute left-0 top-0 pointer-events-none animate-orb" style={{ transform: 'translate(-70px, -14px)', animationDelay: '0.2s' }}>
-            <div className="animate-cube-spin" style={{ transformStyle: 'preserve-3d' }}>
-              {[
-                { t: 'rotateY(0deg) translateZ(16px)', c: 'from-[#ff6b35] to-[#e14e18]' },
-                { t: 'rotateY(90deg) translateZ(16px)', c: 'from-[#12335c] to-[#0b1f3a]' },
-                { t: 'rotateY(180deg) translateZ(16px)', c: 'from-[#ff6b35] to-[#ff914d]' },
-                { t: 'rotateY(270deg) translateZ(16px)', c: 'from-[#12335c] to-[#081f3a]' },
-                { t: 'rotateX(90deg) translateZ(16px)', c: 'from-white to-[#ffd8c2]' },
-                { t: 'rotateX(-90deg) translateZ(16px)', c: 'from-[#0b1f3a] to-[#1c3d66]' },
-              ].map((f, i) => (
-                <div
-                  key={i}
-                  className={`absolute w-8 h-8 rounded-md bg-gradient-to-br ${f.c} border border-white/30`}
-                  style={{ transform: f.t, backfaceVisibility: 'hidden' }}
-                />
-              ))}
+      {/* Sliding quick-links menu — kept separate so bus dragging stays smooth */}
+      {menuOpen && (
+        <div id="gosafe-quick-links" className="fixed z-[61]" style={panelStyle}>
+          <div className="animate-menu-in overflow-hidden rounded-2xl border border-gray-200 bg-white/95 shadow-2xl shadow-gray-900/25 backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
+            <div className="flex items-center justify-between border-b border-gray-100 px-3.5 py-2.5 dark:border-gray-800">
+              <span className="text-[10px] font-black uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
+                Quick Links
+              </span>
+              <button
+                type="button"
+                aria-label="Close quick links"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
-          </div>
-
-          {/* Glossy 3D sphere */}
-          <div className="absolute left-0 top-0 pointer-events-none animate-orb" style={{ transform: 'translate(66px, 34px)', animationDelay: '0.5s' }}>
-            <div
-              className="w-9 h-9 rounded-full"
-              style={{
-                background: 'radial-gradient(circle at 32% 30%, #ffffff 0%, #ffb58a 22%, #ff6b35 55%, #c44115 100%)',
-                boxShadow: '0 10px 24px rgba(255, 107, 53, 0.45), inset -4px -6px 12px rgba(0,0,0,0.18)',
-              }}
-            />
-          </div>
-
-          {/* Orbiting rings (gyroscope) */}
-          <div className="absolute left-0 top-0 animate-ring pointer-events-none" style={{ transform: 'rotateX(75deg)' }}>
-            <div
-              className="rounded-full border-2 border-dashed border-[#ff6b35]/60"
-              style={{ width: 150, height: 150, transform: 'translate(-50%, -50%)' }}
-            />
-          </div>
-          <div className="absolute left-0 top-0 animate-ring-rev pointer-events-none" style={{ transform: 'rotateY(75deg)' }}>
-            <div
-              className="rounded-full border-2 border-dashed border-white/40"
-              style={{ width: 180, height: 180, transform: 'translate(-50%, -50%)' }}
-            />
+            <nav className="max-h-[calc(100vh-96px)] overflow-y-auto p-2" aria-label="Quick links">
+              {keywords.map((k, i) => {
+                const Icon = k.icon
+                return (
+                  <Link
+                    key={k.label}
+                    href={k.href}
+                    onClick={() => setMenuOpen(false)}
+                    className="animate-menu-in group/item flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-orange-50 dark:hover:bg-gray-800"
+                    style={{ animationDelay: `${60 + i * 35}ms` }}
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#ff6b35] to-[#e14e18] shadow-sm shadow-orange-500/30">
+                      <Icon className="h-4 w-4 text-white" />
+                    </span>
+                    <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{k.label}</span>
+                    <ArrowUpRight className="ml-auto h-3.5 w-3.5 text-gray-300 transition-colors group-hover/item:text-[#ff6b35] dark:text-gray-600" />
+                  </Link>
+                )
+              })}
+            </nav>
           </div>
         </div>
       )}
@@ -248,7 +186,8 @@ export default function FloatingBus() {
       <button
         type="button"
         aria-label="Floating GoSafe bus — drag to place, click for quick links"
-        aria-expanded={burstOpen}
+        aria-expanded={menuOpen}
+        aria-controls="gosafe-quick-links"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
